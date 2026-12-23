@@ -7,6 +7,12 @@ extension Poller {
         interval: TimeInterval = Poller.baseInterval,
         retryUnauthorized: Bool = true
     ) async -> AccountUsage {
+        // Asking again during the provider's wait only gets another refusal
+        // and can prolong it, so no path, manual or not, goes past this.
+        if let until = blockedUntil[account.id], until > (await clock()) {
+            return await rateLimitedValue(account: account)
+        }
+
         var current = account
         let hasAntigravitySession = account.provider == .gemini
             && AntigravitySync.hasSavedSignIn(for: account.email)
@@ -45,8 +51,15 @@ extension Poller {
             }
             cache[account.id] = result
             failureCount[account.id] = 0
-            nextDueAt[account.id] = now.addingTimeInterval(max(interval, Self.minimumInterval))
+            nextDueAt[account.id] = now.addingTimeInterval(max(interval, Self.minimumInterval(for: account.provider)))
+            setBlock(nil, for: account.id)
             return result
+        } catch UsageError.rateLimitedFor(let seconds) {
+            await increaseBackoff(account.id)
+            let until = await clock().addingTimeInterval(min(seconds, Self.longestBlock))
+            setBlock(until, for: account.id)
+            nextDueAt[account.id] = max(nextDueAt[account.id] ?? until, until)
+            return await rateLimitedValue(account: account)
         } catch UsageError.rateLimited {
             await increaseBackoff(account.id)
             return await rateLimitedValue(account: account)

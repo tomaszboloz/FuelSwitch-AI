@@ -827,3 +827,38 @@ private func exhausted(resetsIn seconds: TimeInterval, weekly: Bool = false) -> 
     #expect(result.session.percent == 0)
     #expect(result.weekly.percent == 100)
 }
+
+@Test func retryAfterIsHonouredByEveryRefreshPathAndSurvivesARestart() async throws {
+    let dir = try temporaryDirectory()
+    let blocks = dir.appendingPathComponent("rate-limits.json")
+    let store = AccountStore(directory: dir)
+    try store.upsert(account())
+    let refused = CountingProvider(result: .failure(UsageError.rateLimitedFor(1906)))
+    let poller = Poller(store: store, providers: [.anthropic: refused], rateLimitURL: blocks)
+    _ = await poller.refresh(account: account())
+    await poller.forgetState(id: account().id)
+    _ = await poller.refresh(account: account())
+    _ = await poller.refreshOne(account: account())
+    _ = await poller.refreshAll(forced: true)
+    #expect(await refused.calls == 1)
+
+    let working = CountingProvider(result: .success(usage(20)))
+    let restarted = Poller(store: store, providers: [.anthropic: working], rateLimitURL: blocks)
+    _ = await restarted.refreshAll(forced: true)
+    #expect(await working.calls == 0)
+
+    let later = Poller(store: store, providers: [.anthropic: working], rateLimitURL: blocks,
+                       clock: { Date().addingTimeInterval(2000) })
+    let result = await later.refresh(account: account())
+    #expect(result.session.percent == 20)
+    #expect(await later.blockedUntil.isEmpty)
+}
+
+@Test func claudeIsNotPolledFasterThanItsEndpointAllows() async throws {
+    let store = AccountStore(directory: try temporaryDirectory())
+    try store.upsert(account())
+    let now = Date()
+    let poller = Poller(store: store, providers: [.anthropic: StubUsage(result: .success(usage(1)))], clock: { now })
+    _ = await poller.refresh(account: account(), interval: 120)
+    #expect(await poller.nextDue(for: account()) == now.addingTimeInterval(Poller.anthropicMinimumInterval))
+}

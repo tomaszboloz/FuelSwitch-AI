@@ -4,6 +4,9 @@ import Foundation
 public actor Poller {
     public static let baseInterval: TimeInterval = 300
     public static let minimumInterval: TimeInterval = 60
+    /// Claude's usage endpoint answers 429 when polled every minute or two.
+    public static let anthropicMinimumInterval: TimeInterval = 300
+    static let longestBlock: TimeInterval = 24 * 3600
     public static let tokenRefreshThreshold: TimeInterval = 600
 
     let store: AccountStore
@@ -11,11 +14,15 @@ public actor Poller {
     let oauth: [Provider: any OAuthProvider]
     let codexAuthURL: URL?
     let claudeConfigURL: URL
+    let rateLimitURL: URL?
     let clock: @Sendable () async -> Date
     public internal(set) var cache: [String: AccountUsage] = [:]
     var nextDueAt: [String: Date] = [:]
     var failureCount: [String: Int] = [:]
     var lastAttempt: [String: Date] = [:]
+    /// When the provider allows the next request, taken from `Retry-After`.
+    /// Kept on disk so that restarting the app does not cut the wait short.
+    var blockedUntil: [String: Date] = [:]
     var credentialRefreshes: [String: Task<Account, Error>] = [:]
 
     public init(
@@ -24,6 +31,7 @@ public actor Poller {
         oauth: [Provider: any OAuthProvider] = [:],
         codexAuthURL: URL? = nil,
         claudeConfigURL: URL = CLISwitcher.claudeConfigURL,
+        rateLimitURL: URL? = nil,
         clock: @escaping @Sendable () async -> Date = { Date() }
     ) {
         self.store = store
@@ -31,7 +39,23 @@ public actor Poller {
         self.oauth = oauth
         self.codexAuthURL = codexAuthURL
         self.claudeConfigURL = claudeConfigURL
+        self.rateLimitURL = rateLimitURL
         self.clock = clock
+        if let rateLimitURL, let data = try? Data(contentsOf: rateLimitURL),
+           let saved = try? JSONDecoder().decode([String: Date].self, from: data) {
+            blockedUntil = saved
+        }
+    }
+
+    static func minimumInterval(for provider: Provider) -> TimeInterval {
+        provider == .anthropic ? anthropicMinimumInterval : minimumInterval
+    }
+
+    func setBlock(_ until: Date?, for id: String) {
+        guard blockedUntil[id] != until else { return }
+        blockedUntil[id] = until
+        guard let rateLimitURL, let data = try? JSONEncoder().encode(blockedUntil) else { return }
+        try? AtomicFileWriter.write(data: data, to: rateLimitURL, permissions: 0o600)
     }
 
     public func loadCache(_ new: [String: AccountUsage]) {

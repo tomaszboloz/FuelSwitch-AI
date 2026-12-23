@@ -1,3 +1,12 @@
+# ⛽ FuelSwitch AI 1.2.24 — Claude usage no longer gets stuck on the request limit
+
+Build 35 · macOS 13+ · Apple Silicon and Intel
+
+## Fixes
+
+- When Claude's usage service asks FuelSwitch to wait, it now waits exactly that long. Before, it asked again after two minutes, was refused again and could stay blocked. Manual checks and restarting the app respect the wait too.
+- Claude accounts are checked at most every 5 minutes on schedule, even with a shorter refresh interval, so the limit is reached less often.
+
 # ⛽ FuelSwitch AI 1.2.23 — Google account switching works with current Antigravity
 
 Build 34 · macOS 13+ · Apple Silicon and Intel

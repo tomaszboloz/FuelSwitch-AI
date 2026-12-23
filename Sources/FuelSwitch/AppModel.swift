@@ -114,7 +114,9 @@ final class AppModel: ObservableObject {
                 .openai: OpenAIOAuth(),
                 .gemini: GeminiOAuth(),
             ],
-            codexAuthURL: CLISwitcher.codexAuthURL
+            codexAuthURL: CLISwitcher.codexAuthURL,
+            rateLimitURL: preview == nil
+                ? AccountStore.defaultDirectory.appendingPathComponent("rate-limits.json") : nil
         )
         if let preview {
             configurePreview(preview, style: previewWidgetStyle)

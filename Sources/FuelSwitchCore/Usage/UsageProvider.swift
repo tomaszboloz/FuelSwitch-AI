@@ -2,6 +2,8 @@ import Foundation
 
 public enum UsageError: Error, Equatable {
     case rateLimited
+    /// A 429 that says how many seconds to wait before the next request.
+    case rateLimitedFor(TimeInterval)
     case unauthorized
     case unavailableQuota
     /// An Anthropic account can be a subscription and an API Console
@@ -22,7 +24,12 @@ extension UsageProvider {
         guard let http = response as? HTTPURLResponse else { return }
         switch http.statusCode {
         case 200..<300: return
-        case 429: throw UsageError.rateLimited
+        case 429:
+            if let text = http.value(forHTTPHeaderField: "Retry-After"),
+               let seconds = TimeInterval(text.trimmingCharacters(in: .whitespaces)), seconds.isFinite, seconds > 0 {
+                throw UsageError.rateLimitedFor(seconds)
+            }
+            throw UsageError.rateLimited
         case 403 where OrganizationRefusal.matches(body): throw UsageError.organizationNotAllowed
         case 401, 403: throw UsageError.unauthorized
         default: throw UsageError.http(http.statusCode)

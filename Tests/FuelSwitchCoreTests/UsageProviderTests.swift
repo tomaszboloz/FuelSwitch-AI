@@ -26,6 +26,11 @@ private struct DummyProvider: UsageProvider {
         }
     }
 
+    @Test func checkStatusReadsRetryAfter() {
+        let response = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "1906"])!
+        #expect(throws: UsageError.rateLimitedFor(1906)) { try dummy.checkStatus(response) }
+    }
+
     @Test func checkStatusThrowsUnauthorizedOn401And403() {
         for code in [401, 403] {
             let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
