@@ -186,6 +186,39 @@ import Testing
         #expect(AntigravitySync.rawValue(from: raw) == raw)
     }
 
+    private func unifiedSignIn(_ email: String, refresh: String) throws -> Data {
+        AntigravitySync.keyringValue(from: try JSONSerialization.data(withJSONObject: [
+            "token": ["access_token": "a-\(refresh)", "refresh_token": refresh],
+            "auth_method": "consumer", "unified": true,
+            "id_token_email": email, "writer_id": "w"
+        ]))
+    }
+
+    @Test func readsEmailFromUnifiedSignIn() throws {
+        #expect(AntigravitySync.email(fromStoredLogin: try unifiedSignIn("a@example.com", refresh: "ra")) == "a@example.com")
+    }
+
+    @Test func swapsUnifiedSignIns() throws {
+        let snapshots = directory()
+        defer { try? FileManager.default.removeItem(at: snapshots) }
+        let first = try unifiedSignIn("a@example.com", refresh: "ra")
+        let second = try unifiedSignIn("b@example.com", refresh: "rb")
+        let keychain = FakeKeychain(first)
+        #expect(try !AntigravitySync.swapSignIn(to: "b@example.com", currentEmail: nil,
+                                                store: keychain.store, snapshotDirectory: snapshots))
+        #expect(keychain.value == nil)
+        keychain.value = second
+        #expect(try AntigravitySync.swapSignIn(to: "a@example.com", currentEmail: nil,
+                                               store: keychain.store, snapshotDirectory: snapshots))
+        #expect(keychain.value == first)
+        #expect(AntigravitySync.hasSavedSignIn(for: "b@example.com", snapshotDirectory: snapshots))
+    }
+
+    @Test func unifiedSignInsAreKeptApartFromQuotaSessions() {
+        #expect(AntigravitySync.signInDirectory(unified: false) == AntigravitySync.snapshotDirectory)
+        #expect(AntigravitySync.signInDirectory(unified: true) != AntigravitySync.snapshotDirectory)
+    }
+
     @Test func syncIsOnByDefaultAndPersists() throws {
         let suite = "antigravity-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))

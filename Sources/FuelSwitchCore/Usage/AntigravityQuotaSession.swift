@@ -8,7 +8,7 @@ actor AntigravityQuotaSession {
     func accessToken(email: String, session: URLSession) async throws -> String {
         let snapshot = AntigravitySync.snapshotURL(for: email, in: AntigravitySync.snapshotDirectory)
         let savedBeforeRefresh = try? Data(contentsOf: snapshot)
-        let live = try? AntigravitySync.LoginStore.keychain.read()
+        let live = try? AntigravitySync.LoginStore.legacyKeychain.read()
         let data: Data
         if let live, AntigravitySync.email(fromStoredLogin: live)?.caseInsensitiveCompare(email) == .orderedSame {
             data = live

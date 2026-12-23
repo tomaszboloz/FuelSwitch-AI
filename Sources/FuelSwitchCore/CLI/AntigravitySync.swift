@@ -19,30 +19,69 @@ public enum AntigravitySync {
                 .appendingPathComponent(".gemini/jetski-standalone-oauth-token")
         }
 
-        public static var keychain: LoginStore { keychain(fallback: fileFallbackURL) }
+        /// Used by Antigravity releases with the unified Google sign-in.
+        static var unifiedFileFallbackURL: URL {
+            fileFallbackURL.deletingLastPathComponent()
+                .appendingPathComponent("jetski-standalone-oauth-token-unified")
+        }
 
-        static func keychain(fallback: URL) -> LoginStore { LoginStore(
-            read: { try SecurityTool.readGenericPassword(service: "gemini", account: "antigravity") },
+        /// The entry the installed Antigravity signs in from.
+        public static var keychain: LoginStore {
+            usesUnifiedSignIn
+                ? keychain(account: "antigravity-unified", fallback: unifiedFileFallbackURL)
+                : legacyKeychain
+        }
+
+        /// The entry used before the unified sign-in. The quota service only
+        /// accepts tokens from these sessions.
+        static var legacyKeychain: LoginStore { keychain(account: "antigravity", fallback: fileFallbackURL) }
+
+        static func keychain(account: String, fallback: URL) -> LoginStore { LoginStore(
+            read: { try SecurityTool.readGenericPassword(service: "gemini", account: account) },
             write: {
-                try SecurityTool.writeGenericPassword(service: "gemini", account: "antigravity", data: AntigravitySync.keyringValue(from: $0))
+                try SecurityTool.writeGenericPassword(service: "gemini", account: account, data: AntigravitySync.keyringValue(from: $0))
                 if FileManager.default.fileExists(atPath: fallback.path) {
                     try AtomicFileWriter.write(data: AntigravitySync.rawValue(from: $0), to: fallback, permissions: 0o600)
                 }
             },
             delete: {
-                try SecurityTool.deleteGenericPassword(service: "gemini", account: "antigravity")
+                try SecurityTool.deleteGenericPassword(service: "gemini", account: account)
                 try? FileManager.default.removeItem(at: fallback)
             }
         ) }
+    }
+
+    /// Antigravity leaves this marker once it has moved to the unified Google
+    /// sign-in, which has its own Keychain entry and OAuth client. The marker
+    /// outlives a sign-out, unlike the entry itself.
+    static var unifiedMarkerURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".gemini/antigravity-unified-session")
+    }
+
+    public static var usesUnifiedSignIn: Bool {
+        FileManager.default.fileExists(atPath: unifiedMarkerURL.path)
     }
 
     public static var snapshotDirectory: URL {
         AccountStore.defaultDirectory.appendingPathComponent("Antigravity", isDirectory: true)
     }
 
+    /// Sign-ins that can be put back into the installed Antigravity. Unified
+    /// ones are kept apart so they never replace the sessions quota needs.
+    public static var signInDirectory: URL { signInDirectory(unified: usesUnifiedSignIn) }
+
+    static func signInDirectory(unified: Bool) -> URL {
+        unified ? snapshotDirectory.appendingPathComponent("Unified", isDirectory: true) : snapshotDirectory
+    }
+
     public static func runningSignedInEmail() async -> String? {
         for server in AntigravityLanguageServer.running() where server.isStandaloneApp {
             if let email = await server.signedInEmail() { return email }
+            // Newer releases no longer expose the server's token, so take the
+            // account from the sign-in the running app uses.
+            if server.csrfToken.isEmpty, let stored = try? LoginStore.keychain.read(),
+               let email = email(fromStoredLogin: stored) { return email }
         }
         return nil
     }
@@ -55,6 +94,7 @@ public enum AntigravitySync {
             payload = decoded
         }
         guard let json = try? JSONSerialization.jsonObject(with: payload) as? [String: Any] else { return nil }
+        if let email = json["id_token_email"] as? String, !email.isEmpty { return email }
         let idToken = json["id_token"] as? String ?? (json["token"] as? [String: Any])?["id_token"] as? String
         return idToken.flatMap { JWT.claims($0)["email"] as? String }
     }
@@ -83,7 +123,7 @@ public enum AntigravitySync {
         to email: String,
         currentEmail: String?,
         store: LoginStore = .keychain,
-        snapshotDirectory: URL = snapshotDirectory
+        snapshotDirectory: URL = signInDirectory
     ) throws -> Bool {
         let stored = try store.read()
         let current = stored.flatMap(email(fromStoredLogin:)) ?? currentEmail

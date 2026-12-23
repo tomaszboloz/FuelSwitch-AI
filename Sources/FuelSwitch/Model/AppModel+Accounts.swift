@@ -23,7 +23,6 @@ extension AppModel {
         activeAccountReloadRevision += 1
         let revision = activeAccountReloadRevision
         if antigravitySyncEnabled {
-            activeGeminiEmail = nil
             Task {
                 let email = await AntigravitySync.runningSignedInEmail()
                 guard revision == self.activeAccountReloadRevision, self.antigravitySyncEnabled else { return }

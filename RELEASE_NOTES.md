@@ -1,3 +1,22 @@
+# ⛽ FuelSwitch AI 1.2.23 — Google account switching works with current Antigravity
+
+Build 34 · macOS 13+ · Apple Silicon and Intel
+
+## Fixes
+
+- Switching Google accounts targets the sign-in that current Antigravity versions use. Antigravity moved it to a new Keychain entry, so FuelSwitch was changing one the app no longer read.
+- The active Google account is recognized again. Newer Antigravity versions stopped exposing the local server token FuelSwitch relied on.
+- The active Google account no longer briefly disappears on every refresh.
+
+## Good to know
+
+- Antigravity asks you to sign in once more for each Google account the first time you switch to it. FuelSwitch remembers that sign-in for later switches.
+- Google limits still come from the sign-ins saved by earlier versions. The quota service rejects the new type of sign-in, so an account without an older saved session shows no limits.
+
+## Updates
+
+- Sparkle 2.11.1.
+
 # ⛽ FuelSwitch AI 1.2.22 — Codex usage updates again
 
 Build 33 · macOS 13+ · Apple Silicon and Intel

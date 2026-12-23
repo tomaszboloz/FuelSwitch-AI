@@ -25,6 +25,18 @@ import Foundation
         #expect(servers.count >= 0)
     }
 
+    @Test func findsStandaloneServerWithoutTokenOnCommandLine() {
+        let servers = AntigravityLanguageServer.parse("""
+          PID COMMAND
+          101 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --read_host_bridge_token_from_stdin
+          102 /Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --csrf_token tok --x
+          103 /opt/other/language_server --standalone
+        """)
+        #expect(servers.map(\.pid) == [101, 102])
+        #expect(servers.map(\.csrfToken) == ["", "tok"])
+        #expect(servers.map(\.isStandaloneApp) == [true, false])
+    }
+
     @Test func portsReturnsArray() {
         let server = AntigravityLanguageServer(pid: 999999, command: "language_server --csrf_token x", csrfToken: "x")
         let p = server.ports()

@@ -5,7 +5,7 @@ import FuelSwitchCore
 extension AppModel {
     func requiresAntigravityLogin(_ account: Account) -> Bool {
         account.provider == .gemini && antigravitySyncEnabled
-            && !isAccountActive(account) && !AntigravitySync.hasSavedSignIn(for: account.email)
+            && !isAccountActive(account) && !AntigravitySync.hasSavedSignIn(for: account.email, snapshotDirectory: AntigravitySync.signInDirectory)
     }
 
     func openAntigravityLogin() {

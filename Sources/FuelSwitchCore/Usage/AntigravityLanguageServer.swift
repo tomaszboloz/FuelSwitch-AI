@@ -3,7 +3,8 @@ import Foundation
 /// A running Antigravity language server. Each Antigravity window and the
 /// standalone Antigravity app start their own server, each signed in with
 /// its own account, and each answers Connect RPCs on a few local ports
-/// guarded by the CSRF token from its command line.
+/// guarded by a CSRF token. Older releases pass that token on the command
+/// line; newer ones do not, and `csrfToken` is empty for them.
 struct AntigravityLanguageServer {
     let pid: Int
     let command: String
@@ -14,14 +15,19 @@ struct AntigravityLanguageServer {
 
     static func running() -> [AntigravityLanguageServer] {
         guard let output = run("/bin/ps", ["-eo", "pid,command"]) else { return [] }
-        return output.components(separatedBy: .newlines).compactMap { line in
-            guard line.contains("language_server"), line.contains("--csrf_token") else { return nil }
+        return parse(output)
+    }
+
+    static func parse(_ output: String) -> [AntigravityLanguageServer] {
+        output.components(separatedBy: .newlines).compactMap { line in
+            guard line.contains("language_server"),
+                  line.contains("--csrf_token") || line.contains("/Antigravity.app/Contents/Resources/bin/language_server")
+            else { return nil }
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard let pid = trimmed.components(separatedBy: .whitespaces).first.flatMap(Int.init) else { return nil }
             let parts = line.components(separatedBy: "--csrf_token")
-            let csrfToken = parts[1].trimmingCharacters(in: .whitespaces)
+            let csrfToken = parts.count < 2 ? "" : parts[1].trimmingCharacters(in: .whitespaces)
                 .components(separatedBy: .whitespaces).first ?? ""
-            guard !csrfToken.isEmpty else { return nil }
             return AntigravityLanguageServer(pid: pid, command: trimmed, csrfToken: csrfToken)
         }
     }
@@ -37,6 +43,7 @@ struct AntigravityLanguageServer {
     /// The first successful answer from any of the server's ports. Some of
     /// them speak plain HTTP and fail the TLS handshake at once.
     func call(_ method: String) async -> Data? {
+        guard !csrfToken.isEmpty else { return nil }
         let session = URLSession(configuration: .ephemeral, delegate: InsecureLocalSessionDelegate.shared, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         for port in ports() {
